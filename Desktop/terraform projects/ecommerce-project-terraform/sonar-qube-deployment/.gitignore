@@ -1,8 +1,0 @@
-# The private key is created by local_sensitive_file during terraform apply.
-*.pem
-
-# Terraform working directory and local state can contain sensitive key material.
-.terraform/
-*.tfstate
-*.tfstate.*
-crash.log
