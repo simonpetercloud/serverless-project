@@ -1,0 +1,24 @@
+{
+  // Compiler settings keep the handlers strict and use Node's ESM-style import resolution.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "types": ["node", "vitest/globals"]
+  },
+  // Include both Lambda source and test files in the typecheck.
+  "include": [
+    "**/*.ts"
+  ],
+  // Generated bundles and installed packages are not checked as source.
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
+}
