@@ -1,0 +1,270 @@
+{
+  "Comment": "Claims processing workflow (Phase 2). JSON has no comment syntax, so every state below explains itself in its own Comment field. Terraform fills in the dollar-brace placeholders (table name, Lambda ARNs, size limit) before this is deployed.",
+  "StartAt": "ExtractIds",
+  "States": {
+    "ExtractIds": {
+      "Type": "Pass",
+      "Comment": "Reads the S3 event and builds a simple object. The S3 key looks like uploads/<claimId>/<file>, so the claim ID is the 2nd piece when split on '/'.",
+      "Parameters": {
+        "claimId.$": "States.ArrayGetItem(States.StringSplit($.detail.object.key, '/'), 1)",
+        "bucket.$": "$.detail.bucket.name",
+        "key.$": "$.detail.object.key"
+      },
+      "Next": "MarkProcessing"
+    },
+
+    "MarkProcessing": {
+      "Type": "Task",
+      "Comment": "Idempotency guard. S3 can deliver the same event twice. This sets status to 'processing' ONLY IF it is still 'submitted'. A second event fails the condition and ends quietly at DuplicateEvent.",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${claims_table}",
+        "Key": { "claimId": { "S.$": "$.claimId" } },
+        "UpdateExpression": "SET #s = :processing, processingStartedAt = :now",
+        "ConditionExpression": "#s = :submitted",
+        "ExpressionAttributeNames": { "#s": "status" },
+        "ExpressionAttributeValues": {
+          ":processing": { "S": "processing" },
+          ":submitted": { "S": "submitted" },
+          ":now": { "S.$": "$$.State.EnteredTime" }
+        }
+      },
+      "ResultPath": null,
+      "Retry": [
+        {
+          "ErrorEquals": ["DynamoDB.ProvisionedThroughputExceededException", "DynamoDB.InternalServerErrorException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        { "ErrorEquals": ["DynamoDB.ConditionalCheckFailedException"], "ResultPath": "$.error", "Next": "DuplicateEvent" },
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed" }
+      ],
+      "Next": "CheckFile"
+    },
+
+    "DuplicateEvent": {
+      "Type": "Succeed",
+      "Comment": "Claim already processed or in progress; nothing to do."
+    },
+
+    "CheckFile": {
+      "Type": "Task",
+      "Comment": "Asks S3 for the file's metadata (size and content type) without downloading it.",
+      "Resource": "arn:aws:states:::aws-sdk:s3:headObject",
+      "Parameters": {
+        "Bucket.$": "$.bucket",
+        "Key.$": "$.key"
+      },
+      "ResultSelector": {
+        "size.$": "$.ContentLength",
+        "contentType.$": "$.ContentType"
+      },
+      "ResultPath": "$.file",
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed" }
+      ],
+      "Next": "IsFileValid"
+    },
+
+    "IsFileValid": {
+      "Type": "Choice",
+      "Comment": "Rule 1: reject empty or too-large files. Rule 2: only PDF, JPEG or PNG go to Textract. Anything else is rejected.",
+      "Choices": [
+        {
+          "Or": [
+            { "Variable": "$.file.size", "NumericLessThanEquals": 0 },
+            { "Variable": "$.file.size", "NumericGreaterThan": ${max_file_size_bytes} }
+          ],
+          "Next": "SetInvalidFileReason"
+        },
+        {
+          "Or": [
+            { "Variable": "$.file.contentType", "StringEquals": "application/pdf" },
+            { "Variable": "$.file.contentType", "StringEquals": "image/jpeg" },
+            { "Variable": "$.file.contentType", "StringEquals": "image/png" }
+          ],
+          "Next": "ExtractText"
+        }
+      ],
+      "Default": "SetInvalidFileReason"
+    },
+
+    "SetInvalidFileReason": {
+      "Type": "Pass",
+      "Comment": "Records why the claim is being rejected, then continues to RejectClaim.",
+      "Result": { "decision": "rejected", "reason": "invalid_file" },
+      "ResultPath": "$.validation",
+      "Next": "RejectClaim"
+    },
+
+    "ExtractText": {
+      "Type": "Task",
+      "Comment": "Runs the extract-text Lambda, which calls Textract and returns the text lines. Transient AWS errors are retried; a document Textract cannot read goes to SetUnreadableReason; anything else marks the claim failed.",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${extract_lambda_arn}",
+        "Payload": {
+          "bucket.$": "$.bucket",
+          "key.$": "$.key"
+        }
+      },
+      "ResultSelector": { "lines.$": "$.Payload.lines" },
+      "ResultPath": "$.text",
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException", "ProvisionedThroughputExceededException", "ThrottlingException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        { "ErrorEquals": ["UnsupportedDocumentException", "InvalidParameterException", "BadDocumentException"], "ResultPath": "$.error", "Next": "SetUnreadableReason" },
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed" }
+      ],
+      "Next": "ValidateClaim"
+    },
+
+    "SetUnreadableReason": {
+      "Type": "Pass",
+      "Comment": "Textract could not read the file (corrupt, wrong format, or a multi-page PDF), so reject the claim.",
+      "Result": { "decision": "rejected", "reason": "document_unreadable" },
+      "ResultPath": "$.validation",
+      "Next": "RejectClaim"
+    },
+
+    "ValidateClaim": {
+      "Type": "Task",
+      "Comment": "Runs the validate-claim Lambda: checks the policy, dates, duplicates, document text and amount, and returns a decision plus a reason.",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${validate_lambda_arn}",
+        "Payload": {
+          "claimId.$": "$.claimId",
+          "lines.$": "$.text.lines"
+        }
+      },
+      "ResultSelector": {
+        "decision.$": "$.Payload.decision",
+        "reason.$": "$.Payload.reason"
+      },
+      "ResultPath": "$.validation",
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed" }
+      ],
+      "Next": "Decide"
+    },
+
+    "Decide": {
+      "Type": "Choice",
+      "Comment": "Routes on the decision: approved, manual_review, or anything else (rejected).",
+      "Choices": [
+        { "Variable": "$.validation.decision", "StringEquals": "approved", "Next": "ApproveClaim" },
+        { "Variable": "$.validation.decision", "StringEquals": "manual_review", "Next": "ManualReview" }
+      ],
+      "Default": "RejectClaim"
+    },
+
+    "ApproveClaim": {
+      "Type": "Task",
+      "Comment": "Saves status 'approved', the reason and the time of the decision.",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${claims_table}",
+        "Key": { "claimId": { "S.$": "$.claimId" } },
+        "UpdateExpression": "SET #s = :status, reason = :reason, decidedAt = :now",
+        "ExpressionAttributeNames": { "#s": "status" },
+        "ExpressionAttributeValues": {
+          ":status": { "S": "approved" },
+          ":reason": { "S.$": "$.validation.reason" },
+          ":now": { "S.$": "$$.State.EnteredTime" }
+        }
+      },
+      "ResultPath": null,
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed" }
+      ],
+      "End": true
+    },
+
+    "ManualReview": {
+      "Type": "Task",
+      "Comment": "Phase 2 just records the status. Phase 3 turns this into a wait-for-callback pause until an adjuster decides.",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${claims_table}",
+        "Key": { "claimId": { "S.$": "$.claimId" } },
+        "UpdateExpression": "SET #s = :status, reason = :reason, decidedAt = :now",
+        "ExpressionAttributeNames": { "#s": "status" },
+        "ExpressionAttributeValues": {
+          ":status": { "S": "manual_review" },
+          ":reason": { "S.$": "$.validation.reason" },
+          ":now": { "S.$": "$$.State.EnteredTime" }
+        }
+      },
+      "ResultPath": null,
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed" }
+      ],
+      "End": true
+    },
+
+    "RejectClaim": {
+      "Type": "Task",
+      "Comment": "Saves status 'rejected' with the reason (for example policy_not_found or duplicate_claim).",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${claims_table}",
+        "Key": { "claimId": { "S.$": "$.claimId" } },
+        "UpdateExpression": "SET #s = :status, reason = :reason, decidedAt = :now",
+        "ExpressionAttributeNames": { "#s": "status" },
+        "ExpressionAttributeValues": {
+          ":status": { "S": "rejected" },
+          ":reason": { "S.$": "$.validation.reason" },
+          ":now": { "S.$": "$$.State.EnteredTime" }
+        }
+      },
+      "ResultPath": null,
+      "Catch": [
+        { "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed" }
+      ],
+      "End": true
+    },
+
+    "MarkFailed": {
+      "Type": "Task",
+      "Comment": "Safety net for unexpected errors: marks the claim 'failed' so it never stays stuck in 'processing'. Phase 3 adds the dead-letter queue and an alert here.",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${claims_table}",
+        "Key": { "claimId": { "S.$": "$.claimId" } },
+        "UpdateExpression": "SET #s = :status, failedAt = :now",
+        "ExpressionAttributeNames": { "#s": "status" },
+        "ExpressionAttributeValues": {
+          ":status": { "S": "failed" },
+          ":now": { "S.$": "$$.State.EnteredTime" }
+        }
+      },
+      "ResultPath": null,
+      "Next": "WorkflowFailed"
+    },
+
+    "WorkflowFailed": {
+      "Type": "Fail",
+      "Comment": "Ends the execution as FAILED so it shows up in the console and in metrics.",
+      "Error": "ClaimProcessingFailed",
+      "Cause": "A workflow step failed after retries. See execution history."
+    }
+  }
+}
