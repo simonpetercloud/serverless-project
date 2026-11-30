@@ -1,0 +1,16 @@
+{
+  // Settings for the TypeScript compiler. We only use it to CHECK types
+  // ("npm run typecheck"); esbuild does the real build.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler", // resolves imports the way esbuild does
+    "strict": true, // the strictest checking: catches the most mistakes
+    "esModuleInterop": true,
+    "skipLibCheck": true, // don't re-check library type files (faster)
+    "noEmit": true, // check only; don't write any .js files
+    "types": ["node"]
+  },
+  "include": ["**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

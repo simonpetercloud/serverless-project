@@ -1,0 +1,15 @@
+# Dependencies: reinstalled with "npm ci", never committed
+node_modules/
+
+# Build output: recreated by "npm run build"
+services/dist/
+
+# Terraform working files. State files can contain secrets, so NEVER commit them.
+.terraform/
+*.tfstate
+*.tfstate.*
+infra/build/
+*.tfplan
+
+# Local secrets
+.env
