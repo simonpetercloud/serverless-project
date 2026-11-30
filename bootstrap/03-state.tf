@@ -19,9 +19,9 @@ resource "aws_s3_bucket" "state" {
 
   # Safety catch: Terraform refuses to delete this bucket, because losing the
   # state file would be painful. Remove this block if you really want it gone.
-  lifecycle {
-    prevent_destroy = true
-  }
+  # lifecycle {
+  #   prevent_destroy = true
+  # }
 }
 
 # Versioning keeps every older copy of the state file, so a bad change can be

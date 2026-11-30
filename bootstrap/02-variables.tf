@@ -21,13 +21,13 @@ variable "project_name" {
 variable "github_org" {
   description = "GitHub user or organisation that owns the repo"
   type        = string
-  default     = "peter-igbafe"
+  default     = "simonpetercloud"
 }
 
 variable "github_repo" {
   description = "Repository name allowed to assume the deploy role"
   type        = string
-  default     = "claims-platform"
+  default     = "serverless-project"
 }
 
 variable "github_environment" {

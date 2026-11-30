@@ -46,34 +46,87 @@ function makePdf(lines) {
 const dir = new URL("./sample-docs/", import.meta.url);
 mkdirSync(dir, { recursive: true });
 
-// 1. A normal repair estimate that DOES contain the policy number.
-writeFileSync(
-  new URL("valid.pdf", dir),
-  makePdf([
-    "MOTOR INSURANCE REPAIR ESTIMATE",
+// Every readable sample is fictional and marked as demo data. The claim values
+// are chosen to match the synthetic policies in infra/03-variables.tf.
+const documents = {
+  // Active policy, date in range, document includes the submitted policy number.
+  "valid.pdf": [
+    "MOTOR INSURANCE CLAIM - DEMO",
+    "SYNTHETIC DEMO DATA - NOT A REAL CLAIM",
+    "Customer: Alex Sample",
     "Policy Number: POL-1001",
     "Vehicle: Toyota Corolla 2018",
     "Incident Date: 2026-06-15",
-    "Estimated repair cost: NGN 250,000",
-    "SYNTHETIC TEST DOCUMENT - NOT REAL",
-  ]),
-);
+    "Incident: Rear-end collision",
+    "Repair estimate: approximately NGN 250,000",
+  ],
 
-// 2. The same document with the policy number line left out.
-//    The workflow should send this to manual review.
-writeFileSync(
-  new URL("missing-policy.pdf", dir),
-  makePdf([
-    "MOTOR INSURANCE REPAIR ESTIMATE",
+  // Same claim details, but no policy number appears in the uploaded document.
+  "missing-policy.pdf": [
+    "MOTOR INSURANCE CLAIM - DEMO",
+    "SYNTHETIC DEMO DATA - NOT A REAL CLAIM",
+    "Customer: Alex Sample",
+    "Policy Number: Not shown",
     "Vehicle: Toyota Corolla 2018",
     "Incident Date: 2026-06-15",
-    "Estimated repair cost: NGN 250,000",
-    "SYNTHETIC TEST DOCUMENT - NOT REAL",
-  ]),
-);
+    "Incident: Rear-end collision",
+    "Repair estimate: approximately NGN 250,000",
+  ],
 
-// 3. Not a real PDF at all. Textract should refuse it, and the workflow should
-//    reject the claim as "document_unreadable".
+  // Active policy, but the claim amount submitted to the API is over NGN 1m.
+  "high-value.pdf": [
+    "MOTOR INSURANCE CLAIM - DEMO",
+    "SYNTHETIC DEMO DATA - NOT A REAL CLAIM",
+    "Customer: Jordan Demo",
+    "Policy Number: POL-1001",
+    "Vehicle: Honda Accord 2021",
+    "Incident Date: 2026-06-15",
+    "Incident: Multi-panel collision damage",
+    "Repair estimate: approximately NGN 5,000,000",
+  ],
+
+  // The document and claim agree, but this policy is not in the seeded table.
+  "unknown-policy.pdf": [
+    "MOTOR INSURANCE CLAIM - DEMO",
+    "SYNTHETIC DEMO DATA - NOT A REAL CLAIM",
+    "Customer: Taylor Demo",
+    "Policy Number: POL-9999",
+    "Vehicle: Honda Civic 2020",
+    "Incident Date: 2026-06-15",
+    "Incident: Parking lot damage",
+    "Repair estimate: approximately NGN 250,000",
+  ],
+
+  // POL-1001 is active in 2026, so this 2025 incident falls outside its dates.
+  "outside-policy-period.pdf": [
+    "MOTOR INSURANCE CLAIM - DEMO",
+    "SYNTHETIC DEMO DATA - NOT A REAL CLAIM",
+    "Customer: Casey Sample",
+    "Policy Number: POL-1001",
+    "Vehicle: Toyota Corolla 2018",
+    "Incident Date: 2025-03-01",
+    "Incident: Side impact",
+    "Repair estimate: approximately NGN 250,000",
+  ],
+
+  // POL-2002 ended in 2025; this 2026 incident is outside its coverage period.
+  "expired-policy.pdf": [
+    "MOTOR INSURANCE CLAIM - DEMO",
+    "SYNTHETIC DEMO DATA - NOT A REAL CLAIM",
+    "Customer: Morgan Demo",
+    "Policy Number: POL-2002",
+    "Vehicle: Nissan Sentra 2019",
+    "Incident Date: 2026-06-15",
+    "Incident: Windshield damage",
+    "Repair estimate: approximately NGN 180,000",
+  ],
+};
+
+for (const [name, lines] of Object.entries(documents)) {
+  writeFileSync(new URL(name, dir), makePdf(lines));
+}
+
+// Not a PDF on purpose. Textract should refuse it, leading to document_unreadable.
 writeFileSync(new URL("corrupt.pdf", dir), Buffer.from("this is not a pdf, just garbage bytes \u0000\u0001\u0002"));
 
-console.log("Wrote valid.pdf, missing-policy.pdf, corrupt.pdf to scripts/sample-docs/");
+console.log(`Wrote ${Object.keys(documents).length} synthetic PDFs and corrupt.pdf to scripts/sample-docs/`);

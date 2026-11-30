@@ -9,16 +9,19 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
 endobj
 4 0 obj
-<< /Length 243 >>
+<< /Length 370 >>
 stream
 BT
 /F1 22 Tf
 72 740 Td
-(MOTOR INSURANCE REPAIR ESTIMATE) Tj
+(MOTOR INSURANCE CLAIM - DEMO) Tj
+0 -34 Td (SYNTHETIC DEMO DATA - NOT A REAL CLAIM) Tj
+0 -34 Td (Customer: Alex Sample) Tj
+0 -34 Td (Policy Number: Not shown) Tj
 0 -34 Td (Vehicle: Toyota Corolla 2018) Tj
 0 -34 Td (Incident Date: 2026-06-15) Tj
-0 -34 Td (Estimated repair cost: NGN 250,000) Tj
-0 -34 Td (SYNTHETIC TEST DOCUMENT - NOT REAL) Tj
+0 -34 Td (Incident: Rear-end collision) Tj
+0 -34 Td (Repair estimate: approximately NGN 250,000) Tj
 ET
 endstream
 endobj
@@ -32,9 +35,9 @@ xref
 0000000058 00000 n 
 0000000115 00000 n 
 0000000241 00000 n 
-0000000535 00000 n 
+0000000662 00000 n 
 trailer
 << /Size 6 /Root 1 0 R >>
 startxref
-605
+732
 %%EOF

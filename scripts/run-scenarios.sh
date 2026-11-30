@@ -88,13 +88,15 @@ run "duplicate of the claim above" POL-1001 2026-06-15 "$AMT"             "$DOCS
 # The document has no policy number, so a human should check it.
 run "policy number not in file"    POL-1001 2026-06-15 "$((AMT + 1))"     "$DOCS/missing-policy.pdf" "manual_review/policy_number_not_in_document"
 # Above the NGN 1,000,000 auto-approve limit.
-run "amount over threshold"        POL-1001 2026-06-15 "$((5000000 + R))" "$DOCS/valid.pdf"          "manual_review/amount_over_threshold"
+run "amount over threshold"        POL-1001 2026-06-15 "$((5000000 + R))" "$DOCS/high-value.pdf"     "manual_review/amount_over_threshold"
 # POL-9999 isn't in the policies table.
-run "unknown policy"               POL-9999 2026-06-15 "$((AMT + 2))"     "$DOCS/valid.pdf"          "rejected/policy_not_found"
+run "unknown policy"               POL-9999 2026-06-15 "$((AMT + 2))"     "$DOCS/unknown-policy.pdf" "rejected/policy_not_found"
 # POL-1001 only covers 2026, so a 2025 incident is outside the policy period.
-run "incident outside period"      POL-1001 2025-03-01 "$((AMT + 3))"     "$DOCS/valid.pdf"          "rejected/incident_outside_policy_period"
+run "incident outside period"      POL-1001 2025-03-01 "$((AMT + 3))"     "$DOCS/outside-policy-period.pdf" "rejected/incident_outside_policy_period"
+# POL-2002 ended in 2025, so a 2026 incident is outside its coverage.
+run "expired policy"               POL-2002 2026-06-15 "$((AMT + 4))"     "$DOCS/expired-policy.pdf" "rejected/incident_outside_policy_period"
 # Textract can't read this one.
-run "corrupt file"                 POL-1001 2026-06-15 "$((AMT + 4))"     "$DOCS/corrupt.pdf"        "rejected/document_unreadable"
+run "corrupt file"                 POL-1001 2026-06-15 "$((AMT + 5))"     "$DOCS/corrupt.pdf"        "rejected/document_unreadable"
 
 echo
 echo "Passed: $PASSED   Failed: $FAILED"
