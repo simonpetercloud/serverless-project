@@ -131,6 +131,17 @@ variable "api_throttle_rate_limit" {
 }
 
 # --- Phase 2: workflow -------------------------------------------------------
+variable "text_extraction_mode" {
+  description = "Text extraction provider: local PDF text extraction or AWS Textract OCR"
+  type        = string
+  default     = "pdf"
+
+  validation {
+    condition     = contains(["pdf", "textract"], var.text_extraction_mode)
+    error_message = "text_extraction_mode must be either pdf or textract."
+  }
+}
+
 variable "policies_table_name" {
   description = "Base name of the policies table"
   type        = string
@@ -156,13 +167,13 @@ variable "auto_approve_limit" {
 }
 
 variable "max_file_size_bytes" {
-  description = "Largest upload the workflow will process (Textract synchronous limit is 10 MB)"
+  description = "Largest document upload the workflow will process"
   type        = number
   default     = 10485760
 }
 
 variable "lambda_extract_timeout_seconds" {
-  description = "Timeout for the Textract Lambda"
+  description = "Timeout for document text extraction"
   type        = number
   default     = 30
 }

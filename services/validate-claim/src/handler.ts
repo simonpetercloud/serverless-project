@@ -7,7 +7,7 @@ import { requireEnv } from "../../shared/env";
 import type { Claim, Policy } from "../../shared/types";
 import { type Decision, evaluateClaim } from "./rules";
 
-// What the workflow passes in: the claim ID plus the text Textract read.
+// What the workflow passes in: the claim ID plus extracted document text.
 interface ValidateEvent {
   claimId: string;
   lines: string[];

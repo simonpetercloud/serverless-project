@@ -6,6 +6,8 @@ This guide starts after you have cloned the repository and are working from its 
 
 The project currently provides a backend API; it does not include a customer-facing web UI.
 
+The default text extraction mode is `pdf`. It reads embedded selectable text from PDFs in the Lambda function and does not call Textract. It cannot read scanned PDFs or image uploads; those require OCR. If Textract becomes available for your account later, set `text_extraction_mode = "textract"` when applying Terraform.
+
 ## 1. Run local checks
 
 These commands do not create AWS resources. In PowerShell, from the project root:
@@ -94,7 +96,7 @@ node scripts/make-test-pdfs.mjs
 | `expired-policy.pdf` | `POL-2002` incident date falls after coverage; rejection |
 | `corrupt.pdf` | Invalid PDF; unreadable-document rejection |
 
-The test runner uses these PDFs and submits the matching claim details automatically.
+The test runner uses these PDFs and submits the matching claim details automatically. In the default PDF mode, documents must contain embedded selectable text; scanned documents and images require Textract OCR.
 
 ## 6. Create a test customer and get an ID token
 
@@ -148,7 +150,7 @@ bash scripts/run-scenarios.sh
 
 The script creates eight claims, uploads the PDFs using their presigned URLs, polls each claim until it finishes, and prints the expected status and reason. A successful run ends with `Failed: 0` and exits with status `0`.
 
-Each run writes claim records to DynamoDB and documents to S3, and invokes Textract and Step Functions. Use a demo/test environment. The script generates a random amount so repeated runs do not make the valid claim look like a duplicate.
+Each run writes claim records to DynamoDB and documents to S3, and invokes the configured text extractor and Step Functions. In the default `pdf` mode, no Textract call is made. The local parser requires a PDF with embedded selectable text. The parser avoids Textract usage; other AWS resources can still incur charges. The script generates a random amount so repeated runs do not make the valid claim look like a duplicate.
 
 ## 8. If a scenario does not finish
 

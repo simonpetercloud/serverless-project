@@ -46,7 +46,7 @@ export const handler = async (event: APIGatewayProxyEvent): Promise<APIGatewayPr
     return json(400, { message: "Body must be a JSON object" });
   }
 
-  const parsed = parseClaimInput(body);
+  const parsed = parseClaimInput(body, new Date(), process.env.TEXT_EXTRACTION_MODE ?? "pdf");
   if (!parsed.ok) return json(400, { message: parsed.message });
   const input = parsed.value;
 

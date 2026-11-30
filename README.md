@@ -1,6 +1,6 @@
 # Claims Platform
 
-Serverless motor-insurance claims processing on AWS. Customers authenticate with Amazon Cognito, submit a claim through API Gateway, and upload a document to Amazon S3 using a presigned URL. An upload starts a Step Functions workflow that reads the document with Textract, checks the policy rules, and saves the result in DynamoDB.
+Serverless motor-insurance claims processing on AWS. Customers authenticate with Amazon Cognito, submit a claim through API Gateway, and upload a document to Amazon S3 using a presigned URL. An upload starts a Step Functions workflow that extracts document text, checks policy rules, and saves the result in DynamoDB.
 
 The backend is implemented. `frontend/` is currently only a placeholder; there is no web UI to launch yet.
 
@@ -10,11 +10,23 @@ For a focused walkthrough from Terraform initialization through the live demo, s
 
 1. A Cognito-authenticated customer calls `POST /claims`.
 2. The API stores the claim in DynamoDB and returns a claim ID and a presigned S3 upload URL.
-3. The customer uploads a PDF, JPEG, or PNG directly to S3.
-4. S3/EventBridge starts the Step Functions workflow. Lambda functions call Textract and evaluate the policy, document, duplicate, and amount checks.
+3. The customer uploads a document directly to S3. The default `pdf` mode accepts PDFs with embedded selectable text.
+4. S3/EventBridge starts the Step Functions workflow. Lambda extracts document text and evaluates the policy, document, duplicate, and amount checks.
 5. The customer checks progress with `GET /claims/{id}`. Customers can read their own claims; users in the `adjuster` group can read any claim.
 
 The workflow uses synthetic policies `POL-1001` and `POL-2002` for the sample scenarios. See [docs/compliance-mapping.md](docs/compliance-mapping.md) for the security-control map.
+
+### Text extraction modes
+
+The default `text_extraction_mode = "pdf"` uses the open-source `pdf-parse` library inside Lambda. It does not call Textract, so the demo can process PDFs that already contain selectable text without enabling Textract for the AWS account. Scanned PDFs and image uploads need OCR and are not supported in this mode; scanned PDFs without embedded text are rejected as unreadable.
+
+If Textract is enabled for your account later, switch modes when applying Terraform:
+
+```bash
+terraform -chdir=infra apply -var="text_extraction_mode=textract"
+```
+
+Textract mode accepts PDF, JPEG, and PNG uploads. Return to the local PDF parser with `-var="text_extraction_mode=pdf"` or set `text_extraction_mode = "pdf"` in a local `infra/terraform.tfvars` file. The parser avoids Textract usage; other AWS resources can still incur charges.
 
 ## Requirements
 
@@ -186,7 +198,7 @@ From the repository root in the same Bash session:
 bash scripts/run-scenarios.sh
 ```
 
-The script prints `PASS` or `FAIL` for each case and exits with a non-zero status if any case fails. It covers an approved claim, duplicate submission, missing policy, missing policy number in the document, amount above the auto-approval limit, incident outside the policy dates, an expired policy, and an unreadable PDF. Each run creates records in DynamoDB and uploads files to S3.
+The script prints `PASS` or `FAIL` for each case and exits with a non-zero status if any case fails. It covers an approved claim, duplicate submission, missing policy, missing policy number in the document, amount above the auto-approval limit, incident outside the policy dates, an expired policy, and an unreadable PDF. Each run creates records in DynamoDB and uploads files to S3. With the default PDF mode, these scenarios use the local parser and do not call Textract.
 
 ## Useful outputs and logs
 

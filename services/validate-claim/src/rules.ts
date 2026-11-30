@@ -15,7 +15,7 @@ export interface RuleInput {
   claim: Claim;
   policy: Policy | undefined; // undefined = no such policy exists
   isDuplicate: boolean; // true if the customer already submitted the same claim
-  documentLines: string[]; // the text Textract read from the uploaded file
+  documentLines: string[]; // text extracted from the uploaded document
   autoApproveLimit: number; // claims above this amount need a human
 }
 

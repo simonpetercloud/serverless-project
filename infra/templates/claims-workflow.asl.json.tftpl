@@ -71,7 +71,7 @@
 
     "IsFileValid": {
       "Type": "Choice",
-      "Comment": "Rule 1: reject empty or too-large files. Rule 2: only PDF, JPEG or PNG go to Textract. Anything else is rejected.",
+      "Comment": "Reject empty or too-large files and allow supported document content types through to text extraction.",
       "Choices": [
         {
           "Or": [
@@ -102,13 +102,14 @@
 
     "ExtractText": {
       "Type": "Task",
-      "Comment": "Runs the extract-text Lambda, which calls Textract and returns the text lines. Transient AWS errors are retried; a document Textract cannot read goes to SetUnreadableReason; anything else marks the claim failed.",
+      "Comment": "Runs the configured text extractor and returns text lines. Unreadable documents are rejected; unexpected infrastructure errors mark the claim failed.",
       "Resource": "arn:aws:states:::lambda:invoke",
       "Parameters": {
         "FunctionName": "${extract_lambda_arn}",
         "Payload": {
           "bucket.$": "$.bucket",
-          "key.$": "$.key"
+          "key.$": "$.key",
+          "contentType.$": "$.file.contentType"
         }
       },
       "ResultSelector": { "lines.$": "$.Payload.lines" },
@@ -130,7 +131,7 @@
 
     "SetUnreadableReason": {
       "Type": "Pass",
-      "Comment": "Textract could not read the file (corrupt, wrong format, or a multi-page PDF), so reject the claim.",
+      "Comment": "The selected text extractor could not read the file, so reject the claim.",
       "Result": { "decision": "rejected", "reason": "document_unreadable" },
       "ResultPath": "$.validation",
       "Next": "RejectClaim"

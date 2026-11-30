@@ -101,7 +101,7 @@ resource "aws_iam_role_policy" "get_claim" {
   policy = data.aws_iam_policy_document.get_claim.json
 }
 
-# -------------------- extract-text (calls Textract) --------------------
+# -------------------- extract-text (reads S3; optionally calls Textract) ----
 resource "aws_iam_role" "extract_text" {
   name               = "${local.extract_text_function_name}-role"
   assume_role_policy = data.aws_iam_policy_document.lambda_assume.json
@@ -114,8 +114,7 @@ data "aws_iam_policy_document" "extract_text" {
     resources = ["${aws_cloudwatch_log_group.extract_text.arn}:*"]
   }
 
-  # Textract reads the document using THIS role's permissions, so the role must
-  # be able to read the uploaded file.
+  # The local PDF parser reads uploaded documents using this role.
   statement {
     sid       = "ReadUploads"
     actions   = ["s3:GetObject"]
@@ -129,11 +128,14 @@ data "aws_iam_policy_document" "extract_text" {
     resources = [aws_kms_key.claims.arn]
   }
 
-  # Textract can't limit permissions to one resource, so "*" is unavoidable here.
-  statement {
-    sid       = "ReadDocumentText"
-    actions   = ["textract:DetectDocumentText"]
-    resources = ["*"]
+  # Enable the Textract permission only when that extraction mode is selected.
+  dynamic "statement" {
+    for_each = var.text_extraction_mode == "textract" ? [1] : []
+    content {
+      sid       = "ReadDocumentText"
+      actions   = ["textract:DetectDocumentText"]
+      resources = ["*"]
+    }
   }
 }
 

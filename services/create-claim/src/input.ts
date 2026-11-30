@@ -2,8 +2,8 @@
 // rules are easy to read and test. Never trust input from the internet: every
 // field is checked before anything is saved.
 
-// Only these file types may be uploaded (the same ones Textract can read).
-const ALLOWED_CONTENT_TYPES = ["application/pdf", "image/jpeg", "image/png"] as const;
+const TEXTRACT_CONTENT_TYPES = ["application/pdf", "image/jpeg", "image/png"] as const;
+const PDF_CONTENT_TYPES = ["application/pdf"] as const;
 
 // Policy numbers: letters, digits and hyphens only, 3-30 characters (e.g. POL-1001).
 const POLICY_NUMBER = /^[A-Z0-9-]{3,30}$/;
@@ -36,11 +36,16 @@ function isRealDate(value: string): boolean {
 }
 
 // "today" is a parameter (defaulting to now) so tests can control the date.
-export function parseClaimInput(body: Record<string, unknown>, today = new Date()): ParseResult {
-  // File type (defaults to PDF if the caller doesn't say).
+export function parseClaimInput(
+  body: Record<string, unknown>,
+  today = new Date(),
+  textExtractionMode = "pdf",
+): ParseResult {
+  // PDF mode accepts text PDFs. Textract mode also accepts image uploads.
   const contentType = typeof body.contentType === "string" ? body.contentType : "application/pdf";
-  if (!(ALLOWED_CONTENT_TYPES as readonly string[]).includes(contentType)) {
-    return { ok: false, message: `contentType must be one of: ${ALLOWED_CONTENT_TYPES.join(", ")}` };
+  const allowedContentTypes = textExtractionMode === "textract" ? TEXTRACT_CONTENT_TYPES : PDF_CONTENT_TYPES;
+  if (!(allowedContentTypes as readonly string[]).includes(contentType)) {
+    return { ok: false, message: `contentType must be one of: ${allowedContentTypes.join(", ")}` };
   }
 
   // Policy number: trimmed and upper-cased so "pol-1001 " matches "POL-1001".

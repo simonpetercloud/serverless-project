@@ -8,7 +8,7 @@
 #
 #   create-claim    POST /claims         saves a claim, returns an upload URL
 #   get-claim       GET /claims/{id}     returns a claim's status
-#   extract-text    (workflow)           reads the document with Textract
+#   extract-text    (workflow)           extracts embedded PDF text or uses Textract
 #   validate-claim  (workflow)           applies the business rules
 # =============================================================================
 
@@ -43,9 +43,10 @@ resource "aws_lambda_function" "create_claim" {
   # Settings the code reads at runtime with process.env.<NAME>.
   environment {
     variables = {
-      TABLE_NAME         = aws_dynamodb_table.claims.name
-      BUCKET_NAME        = aws_s3_bucket.uploads.id
-      URL_EXPIRY_SECONDS = tostring(var.presigned_url_expiry_seconds)
+      TABLE_NAME           = aws_dynamodb_table.claims.name
+      BUCKET_NAME          = aws_s3_bucket.uploads.id
+      URL_EXPIRY_SECONDS   = tostring(var.presigned_url_expiry_seconds)
+      TEXT_EXTRACTION_MODE = var.text_extraction_mode
     }
   }
 
@@ -87,7 +88,7 @@ resource "aws_lambda_function" "get_claim" {
 # ---------- extract-text (Phase 2) ----------
 data "archive_file" "extract_text" {
   type        = "zip"
-  source_file = "${var.services_dist_dir}/extract-text/index.js"
+  source_dir  = "${var.services_dist_dir}/extract-text"
   output_path = "${path.module}/build/extract-text.zip"
 }
 
@@ -102,11 +103,16 @@ resource "aws_lambda_function" "extract_text" {
   runtime          = var.lambda_runtime
   handler          = "index.handler"
   memory_size      = var.lambda_memory_mb
-  timeout          = var.lambda_extract_timeout_seconds # longer: Textract can take a few seconds
+  timeout          = var.lambda_extract_timeout_seconds
   filename         = data.archive_file.extract_text.output_path
   source_code_hash = data.archive_file.extract_text.output_base64sha256
 
-  # No environment variables: the bucket and key arrive in the workflow's input.
+  # The bucket, key, and content type arrive in the workflow input.
+  environment {
+    variables = {
+      TEXT_EXTRACTION_MODE = var.text_extraction_mode
+    }
+  }
 
   depends_on = [aws_cloudwatch_log_group.extract_text]
 }

@@ -9,7 +9,7 @@
 #   2. Mark the claim "processing" (only the first event gets through, so a
 #      duplicate S3 event does nothing)
 #   3. Check the file's size and type
-#   4. Read the text with Textract (the extract-text Lambda)
+#   4. Extract text with the configured provider (the extract-text Lambda)
 #   5. Apply the business rules (the validate-claim Lambda)
 #   6. Branch: approve, send to manual review, or reject, and save the result
 #   Any unexpected error marks the claim "failed".

@@ -1,4 +1,4 @@
-// Unit tests for the Textract step. Textract is replaced by a mock.
+// Unit tests for Textract mode. Textract is replaced by a mock.
 import { DetectDocumentTextCommand } from "@aws-sdk/client-textract";
 import { mockClient } from "aws-sdk-client-mock";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -7,7 +7,10 @@ import { handler } from "../src/handler";
 
 const textractMock = mockClient(textractClient);
 
-beforeEach(() => textractMock.reset());
+beforeEach(() => {
+  process.env.TEXT_EXTRACTION_MODE = "textract";
+  textractMock.reset();
+});
 
 describe("extract-text", () => {
   it("returns only LINE blocks as plain text", async () => {
