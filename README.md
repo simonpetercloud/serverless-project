@@ -18,7 +18,7 @@ The workflow uses synthetic policies `POL-1001` and `POL-2002` for the sample sc
 
 ### Text extraction modes
 
-The default `text_extraction_mode = "pdf"` uses the open-source `pdf-parse` library inside Lambda. It does not call Textract, so the demo can process PDFs that already contain selectable text without enabling Textract for the AWS account. Scanned PDFs and image uploads need OCR and are not supported in this mode; scanned PDFs without embedded text are rejected as unreadable.
+The default `text_extraction_mode = "pdf"` uses the open-source `unpdf` library (pure JavaScript, no native add-ons) inside Lambda. It does not call Textract, so the demo can process PDFs that already contain selectable text without enabling Textract for the AWS account. Scanned PDFs and image uploads need OCR and are not supported in this mode; scanned PDFs without embedded text are rejected as unreadable.
 
 If Textract is enabled for your account later, switch modes when applying Terraform:
 

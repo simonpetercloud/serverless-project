@@ -3,8 +3,7 @@
 
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { DetectDocumentTextCommand } from "@aws-sdk/client-textract";
-import { resolve } from "node:path";
-import { PDFParse, VerbosityLevel } from "pdf-parse";
+import { extractText, getDocumentProxy } from "unpdf";
 import { s3Client } from "../../shared/s3";
 import { textractClient } from "../../shared/textract";
 
@@ -15,10 +14,8 @@ interface ExtractEvent {
   contentType?: string;
 }
 
-// The worker file is copied alongside this handler by the services build and
-// included in the Lambda ZIP. It avoids requiring a separate worker download.
-PDFParse.setWorker(resolve(__dirname, "pdf.worker.mjs"));
-
+// The workflow's Catch rule looks for this error NAME and turns it into
+// "rejected / document_unreadable".
 function unreadableDocumentError(): Error {
   const error = new Error("The document is not a readable text PDF.");
   error.name = "UnsupportedDocumentException";
@@ -49,15 +46,21 @@ export const handler = async (event: ExtractEvent): Promise<{ lines: string[] }>
 
   // The free-tier mode supports PDFs that already contain selectable text. It
   // does not perform OCR on scanned PDFs or image uploads.
+  //
+  // It uses "unpdf", a PDF reader packaged for serverless: pure JavaScript, no
+  // native add-ons and no separate worker file, so it bundles into the single
+  // index.js that esbuild produces. (The previous library, pdf-parse, needs a
+  // native canvas add-on that is not in the Lambda zip, and crashed at startup
+  // once bundled.)
   const object = await s3Client.send(new GetObjectCommand({ Bucket: event.bucket, Key: event.key }));
   if (!object.Body) throw new Error("S3 returned an empty document body.");
   const data = await object.Body.transformToByteArray();
 
-  let parser: PDFParse | undefined;
   try {
-    parser = new PDFParse({ data, verbosity: VerbosityLevel.ERRORS });
-    const result = await parser.getText();
-    const lines = result.text
+    // The PDF reader takes ownership of the memory it is given, so hand it a copy.
+    const pdf = await getDocumentProxy(new Uint8Array(data));
+    const { text } = await extractText(pdf, { mergePages: true }); // all pages as one string
+    const lines = text
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter(Boolean);
@@ -68,7 +71,5 @@ export const handler = async (event: ExtractEvent): Promise<{ lines: string[] }>
     // Invalid, password-protected, and scanned PDFs all become the workflow's
     // normal document_unreadable rejection without exposing parser details.
     throw unreadableDocumentError();
-  } finally {
-    if (parser) await parser.destroy().catch(() => undefined);
   }
 };

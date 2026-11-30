@@ -2,7 +2,6 @@
 // Run it with "npm run build". Lambda runs JavaScript, not TypeScript, and a
 // single bundled file (our code plus the libraries it uses) deploys simply.
 import { build } from "esbuild";
-import { copyFileSync } from "node:fs";
 
 // Output: dist/<service>/index.js, which Terraform zips and deploys with handler "index.handler".
 await build({
@@ -21,11 +20,5 @@ await build({
   sourcemap: false,
   minify: false, // keep it readable when debugging
 });
-
-// The PDF parser's Node worker runs beside the Lambda handler at runtime.
-copyFileSync(
-  new URL("./node_modules/pdf-parse/dist/pdf-parse/cjs/pdf.worker.mjs", import.meta.url),
-  new URL("./dist/extract-text/pdf.worker.mjs", import.meta.url),
-);
 
 console.log("Built handlers into dist/");
