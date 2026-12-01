@@ -1,0 +1,36 @@
+# Dependencies: reinstalled with "npm ci", never committed
+**/node_modules/
+
+# Generated build and test output
+**/dist/
+**/build/
+**/coverage/
+**/.next/
+**/out/
+*.tsbuildinfo
+
+# Terraform working files. State files can contain secrets, so never commit them.
+**/.terraform/
+**/terraform.tfstate.d/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+crash.log
+crash.*.log
+
+# Keep .terraform.lock.hcl files tracked to pin provider versions/checksums.
+
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# OS/editor and package-manager logs
+.DS_Store
+Thumbs.db
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
