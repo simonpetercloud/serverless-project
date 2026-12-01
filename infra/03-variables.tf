@@ -90,7 +90,7 @@ variable "cognito_refresh_token_validity_days" {
 # --- Lambda ------------------------------------------------------------------
 variable "lambda_runtime" {
   type    = string
-  default = "nodejs20.x"
+  default = "nodejs22.x"
 }
 
 variable "lambda_memory_mb" {

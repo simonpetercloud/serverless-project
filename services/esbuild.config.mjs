@@ -15,7 +15,7 @@ await build({
   outdir: "dist",
   bundle: true, // include imported libraries in the output file
   platform: "node", // the code runs on Node.js
-  target: "node20", // match the Lambda runtime in infra/03-variables.tf
+  target: "node22", // match the Lambda runtime in infra/03-variables.tf
   format: "cjs", // CommonJS, which Lambda's Node runtime loads without extra setup
   sourcemap: false,
   minify: false, // keep it readable when debugging

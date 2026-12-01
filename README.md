@@ -30,7 +30,7 @@ Textract mode accepts PDF, JPEG, and PNG uploads. Return to the local PDF parser
 
 ## Requirements
 
-- Node.js 20 and npm
+- Node.js 22 and npm (the PDF reader needs Node 22; Lambda uses the nodejs22.x runtime)
 - Terraform 1.10 or later
 - AWS CLI v2, configured with credentials for the AWS account and permissions to create the resources below
 - Bash, `curl`, and standard Unix tools to run the live scenario script (Git Bash, WSL, Linux, or macOS)
