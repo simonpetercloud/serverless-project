@@ -76,176 +76,176 @@ jobs:
   # ---------------------------------------------------------------------------
   # 1. Unit tests, type check and build of the Lambda code
   # ---------------------------------------------------------------------------
-  # test:
-  #   runs-on: ubuntu-latest
-  #   defaults:
-  #     run:
-  #       working-directory: services # every "run:" step below starts in services/
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: actions/setup-node@v4
-  #       with:
-  #         node-version: 22 # the PDF reader needs Node 22; it is also the Lambda runtime
-  #         cache: npm
-  #         cache-dependency-path: services/package-lock.json
-  #     - run: npm ci # install the exact versions pinned in package-lock.json
-  #     - run: npm run typecheck
-  #     - run: npm test
-  #     - run: npm run build
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services # every "run:" step below starts in services/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # the PDF reader needs Node 22; it is also the Lambda runtime
+          cache: npm
+          cache-dependency-path: services/package-lock.json
+      - run: npm ci # install the exact versions pinned in package-lock.json
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
 
-  # # ---------------------------------------------------------------------------
-  # # 2. Check that the Terraform is valid. No AWS login, no resources.
-  # # ---------------------------------------------------------------------------
-  # terraform-checks:
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: hashicorp/setup-terraform@v3
-  #       with:
-  #         terraform_version: "~> 1.12.0"
-  #         terraform_wrapper: false # plain "terraform" output, so scripts can read it
-  #     - name: Validate every Terraform folder
-  #       run: |
-  #         for dir in identity bootstrap infra; do
-  #           echo "::group::$dir"
-  #           terraform -chdir="$dir" init -backend=false -input=false
-  #           terraform -chdir="$dir" validate
-  #           echo "::endgroup::"
-  #         done
-  #     - name: Formatting (advisory, does not fail the run)
-  #       continue-on-error: true
-  #       run: terraform fmt -check -recursive -diff
+  # ---------------------------------------------------------------------------
+  # 2. Check that the Terraform is valid. No AWS login, no resources.
+  # ---------------------------------------------------------------------------
+  terraform-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~> 1.12.0"
+          terraform_wrapper: false # plain "terraform" output, so scripts can read it
+      - name: Validate every Terraform folder
+        run: |
+          for dir in identity bootstrap infra; do
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+            echo "::endgroup::"
+          done
+      - name: Formatting (advisory, does not fail the run)
+        continue-on-error: true
+        run: terraform fmt -check -recursive -diff
 
-  # # Scan the Terraform for security problems. Findings are reported, not blocking.
-  # security-scan:
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: bridgecrewio/checkov-action@v12
-  #       with:
-  #         directory: infra
-  #         framework: terraform
-  #         soft_fail: true
+  # Scan the Terraform for security problems. Findings are reported, not blocking.
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infra
+          framework: terraform
+          soft_fail: true
 
-  # # ---------------------------------------------------------------------------
-  # # 3-6. Deploy, test and destroy: the whole lifecycle in ONE job
-  # #
-  # # It is one job on purpose. The bootstrap stack keeps its state in a local file
-  # # on the runner, so the steps that destroy it must run in the same job that
-  # # created it.
-  # # ---------------------------------------------------------------------------
-  # e2e:
-  #   name: deploy, test, destroy
-  #   needs: [test, terraform-checks]
-  #   if: github.event_name != 'pull_request' # pull requests never touch AWS
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 60
-  #   env:
-  #     # Makes the state bucket and the uploads bucket names unique to this run.
-  #     TF_VAR_run_id: ${{ github.run_id }}-${{ github.run_attempt }}
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: actions/setup-node@v4
-  #       with:
-  #         node-version: 22
-  #         cache: npm
-  #         cache-dependency-path: services/package-lock.json
+  # ---------------------------------------------------------------------------
+  # 3-6. Deploy, test and destroy: the whole lifecycle in ONE job
+  #
+  # It is one job on purpose. The bootstrap stack keeps its state in a local file
+  # on the runner, so the steps that destroy it must run in the same job that
+  # created it.
+  # ---------------------------------------------------------------------------
+  e2e:
+    name: deploy, test, destroy
+    needs: [test, terraform-checks]
+    if: github.event_name != 'pull_request' # pull requests never touch AWS
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Makes the state bucket and the uploads bucket names unique to this run.
+      TF_VAR_run_id: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: services/package-lock.json
 
-  #     # Terraform zips the Lambda bundles in services/dist, so build them first.
-  #     - name: Build the Lambda bundles
-  #       working-directory: services
-  #       run: npm ci && npm run build
+      # Terraform zips the Lambda bundles in services/dist, so build them first.
+      - name: Build the Lambda bundles
+        working-directory: services
+        run: npm ci && npm run build
 
-  #     # Log in to AWS using the OIDC role. No access keys are stored anywhere.
-  #     - uses: aws-actions/configure-aws-credentials@v4
-  #       with:
-  #         role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-  #         aws-region: ${{ env.AWS_REGION }}
+      # Log in to AWS using the OIDC role. No access keys are stored anywhere.
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
 
-  #     - uses: hashicorp/setup-terraform@v3
-  #       with:
-  #         terraform_version: "~> 1.12.0"
-  #         terraform_wrapper: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~> 1.12.0"
+          terraform_wrapper: false
 
-  #     # A crashed or cancelled earlier run may have left a stack behind. Remove it
-  #     # first, so its resource names cannot collide with this run's.
-  #     - name: Clean up leftovers from earlier failed runs
-  #       run: bash scripts/ci-cleanup-leftovers.sh
+      # A crashed or cancelled earlier run may have left a stack behind. Remove it
+      # first, so its resource names cannot collide with this run's.
+      - name: Clean up leftovers from earlier failed runs
+        run: bash scripts/ci-cleanup-leftovers.sh
 
-  #     # ---- bootstrap: the Terraform state bucket ----
-  #     - id: bootstrap_apply
-  #       name: Bootstrap - create the state bucket
-  #       run: |
-  #         terraform -chdir=bootstrap init -input=false
-  #         terraform -chdir=bootstrap apply -auto-approve -input=false
-  #         echo "STATE_BUCKET=$(terraform -chdir=bootstrap output -raw state_bucket_name)" >> "$GITHUB_ENV"
+      # ---- bootstrap: the Terraform state bucket ----
+      - id: bootstrap_apply
+        name: Bootstrap - create the state bucket
+        run: |
+          terraform -chdir=bootstrap init -input=false
+          terraform -chdir=bootstrap apply -auto-approve -input=false
+          echo "STATE_BUCKET=$(terraform -chdir=bootstrap output -raw state_bucket_name)" >> "$GITHUB_ENV"
 
-  #     # ---- infra: the whole stack ----
-  #     - id: infra_init
-  #       name: Infra - connect Terraform to the state bucket
-  #       run: terraform -chdir=infra init -reconfigure -input=false -backend-config="bucket=$STATE_BUCKET"
+      # ---- infra: the whole stack ----
+      - id: infra_init
+        name: Infra - connect Terraform to the state bucket
+        run: terraform -chdir=infra init -reconfigure -input=false -backend-config="bucket=$STATE_BUCKET"
 
-  #     - id: infra_apply
-  #       name: Infra - deploy
-  #       run: terraform -chdir=infra apply -auto-approve -input=false
+      - id: infra_apply
+        name: Infra - deploy
+        run: terraform -chdir=infra apply -auto-approve -input=false
 
-  #     - name: Read the stack outputs
-  #       run: |
-  #         {
-  #           echo "API=$(terraform -chdir=infra output -raw api_url)"
-  #           echo "POOL_ID=$(terraform -chdir=infra output -raw user_pool_id)"
-  #           echo "CLIENT_ID=$(terraform -chdir=infra output -raw user_pool_client_id)"
-  #           echo "SM_ARN=$(terraform -chdir=infra output -raw state_machine_arn)"
-  #         } >> "$GITHUB_ENV"
+      - name: Read the stack outputs
+        run: |
+          {
+            echo "API=$(terraform -chdir=infra output -raw api_url)"
+            echo "POOL_ID=$(terraform -chdir=infra output -raw user_pool_id)"
+            echo "CLIENT_ID=$(terraform -chdir=infra output -raw user_pool_client_id)"
+            echo "SM_ARN=$(terraform -chdir=infra output -raw state_machine_arn)"
+          } >> "$GITHUB_ENV"
 
-  #     # ---- tests ----
-  #     - name: Create test users and log them in
-  #       run: bash scripts/ci-login.sh
+      # ---- tests ----
+      - name: Create test users and log them in
+        run: bash scripts/ci-login.sh
 
-  #     # A new S3 -> EventBridge -> Step Functions connection can take a few
-  #     # seconds to become active after the deploy. Without a pause, the first
-  #     # upload can be missed and the first test fails for no real reason.
-  #     - name: Let the event routing settle
-  #       run: sleep 45
+      # A new S3 -> EventBridge -> Step Functions connection can take a few
+      # seconds to become active after the deploy. Without a pause, the first
+      # upload can be missed and the first test fails for no real reason.
+      - name: Let the event routing settle
+        run: sleep 45
 
-  #     - name: Scenario tests (claims through the whole workflow)
-  #       run: bash scripts/run-scenarios.sh
+      - name: Scenario tests (claims through the whole workflow)
+        run: bash scripts/run-scenarios.sh
 
-  #     - name: Access-control tests
-  #       run: bash scripts/run-access-checks.sh
+      - name: Access-control tests
+        run: bash scripts/run-access-checks.sh
 
-  #     # Runs only if a step above failed, and BEFORE the destroy, which would
-  #     # delete the logs this prints.
-  #     - name: Diagnostics
-  #       if: failure()
-  #       continue-on-error: true
-  #       run: bash scripts/ci-diagnostics.sh
+      # Runs only if a step above failed, and BEFORE the destroy, which would
+      # delete the logs this prints.
+      - name: Diagnostics
+        if: failure()
+        continue-on-error: true
+        run: bash scripts/ci-diagnostics.sh
 
-  #     # ---- teardown: always runs ----
-  #     - id: infra_destroy
-  #       name: Destroy the stack
-  #       if: always() && steps.infra_init.outcome == 'success'
-  #       run: terraform -chdir=infra destroy -auto-approve -input=false
+      # ---- teardown: always runs ----
+      - id: infra_destroy
+        name: Destroy the stack
+        if: always() && steps.infra_init.outcome == 'success'
+        run: terraform -chdir=infra destroy -auto-approve -input=false
 
-  #     # The state bucket holds the record of what exists, so it is only destroyed
-  #     # when the stack is gone (destroy succeeded) or was never created (skipped).
-  #     - id: bootstrap_destroy
-  #       name: Destroy the state bucket
-  #       if: >-
-  #         always() && steps.bootstrap_apply.outcome == 'success' &&
-  #         (steps.infra_destroy.outcome == 'success' || steps.infra_destroy.outcome == 'skipped')
-  #       run: terraform -chdir=bootstrap destroy -auto-approve -input=false
+      # The state bucket holds the record of what exists, so it is only destroyed
+      # when the stack is gone (destroy succeeded) or was never created (skipped).
+      - id: bootstrap_destroy
+        name: Destroy the state bucket
+        if: >-
+          always() && steps.bootstrap_apply.outcome == 'success' &&
+          (steps.infra_destroy.outcome == 'success' || steps.infra_destroy.outcome == 'skipped')
+        run: terraform -chdir=bootstrap destroy -auto-approve -input=false
 
-  #     - name: Summary
-  #       if: always()
-  #       run: |
-  #         {
-  #           echo "### Pipeline result"
-  #           echo "| Stage | Outcome |"
-  #           echo "|---|---|"
-  #           echo "| Bootstrap (state bucket) | ${{ steps.bootstrap_apply.outcome }} |"
-  #           echo "| Deploy | ${{ steps.infra_apply.outcome }} |"
-  #           echo "| Destroy stack | ${{ steps.infra_destroy.outcome }} |"
-  #           echo "| Destroy state bucket | ${{ steps.bootstrap_destroy.outcome }} |"
-  #         } >> "$GITHUB_STEP_SUMMARY"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Pipeline result"
+            echo "| Stage | Outcome |"
+            echo "|---|---|"
+            echo "| Bootstrap (state bucket) | ${{ steps.bootstrap_apply.outcome }} |"
+            echo "| Deploy | ${{ steps.infra_apply.outcome }} |"
+            echo "| Destroy stack | ${{ steps.infra_destroy.outcome }} |"
+            echo "| Destroy state bucket | ${{ steps.bootstrap_destroy.outcome }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
 # test one
