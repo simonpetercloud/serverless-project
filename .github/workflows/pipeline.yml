@@ -226,3 +226,4 @@ jobs:
             echo "| Destroy stack | ${{ steps.infra_destroy.outcome }} |"
             echo "| Destroy state bucket | ${{ steps.bootstrap_destroy.outcome }} |"
           } >> "$GITHUB_STEP_SUMMARY"
+# test one
