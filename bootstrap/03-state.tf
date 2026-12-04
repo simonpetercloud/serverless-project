@@ -11,17 +11,19 @@
 data "aws_caller_identity" "current" {}
 
 locals {
-  state_bucket_name = "${var.project_name}-tfstate-${data.aws_caller_identity.current.account_id}"
+  # The run ID is part of the name. Every pipeline run gets its own bucket, so a
+  # leftover from a crashed run can never clash with the next run's bucket.
+  # (scripts/ci-cleanup-leftovers.sh relies on this naming pattern.)
+  state_bucket_name = "${var.project_name}-tfstate-${data.aws_caller_identity.current.account_id}-${var.run_id}"
 }
 
 resource "aws_s3_bucket" "state" {
   bucket = local.state_bucket_name
 
-  # Safety catch: Terraform refuses to delete this bucket, because losing the
-  # state file would be painful. Remove this block if you really want it gone.
-  # lifecycle {
-  #   prevent_destroy = true
-  # }
+  # This bucket is disposable: the pipeline destroys it at the end of every run.
+  # force_destroy lets Terraform empty it first (state file and old versions
+  # included), otherwise the delete would fail with "bucket not empty".
+  force_destroy = true
 }
 
 # Versioning keeps every older copy of the state file, so a bad change can be

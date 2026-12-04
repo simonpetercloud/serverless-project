@@ -19,6 +19,12 @@ variable "project_name" {
   default     = "claims-platform"
 }
 
+variable "run_id" {
+  description = "Optional suffix for globally unique names (the uploads bucket). The pipeline passes the GitHub run ID; leave empty for a manual deploy."
+  type        = string
+  default     = ""
+}
+
 variable "environment" {
   description = "Deployment environment"
   type        = string
@@ -89,8 +95,9 @@ variable "cognito_refresh_token_validity_days" {
 
 # --- Lambda ------------------------------------------------------------------
 variable "lambda_runtime" {
-  type    = string
-  default = "nodejs22.x"
+  description = "Node 22 or newer: the PDF text reader needs the Iterator global, which Node 20 lacks"
+  type        = string
+  default     = "nodejs22.x"
 }
 
 variable "lambda_memory_mb" {

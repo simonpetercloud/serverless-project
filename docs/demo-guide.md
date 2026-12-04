@@ -2,7 +2,9 @@
 
 This guide starts after you have cloned the repository and are working from its root folder. It covers local checks and a live AWS demo using the synthetic claim PDFs in `scripts/sample-docs/`.
 
-> `terraform init` downloads providers and connects Terraform to its state backend. It does not create the AWS resources. You still need to apply the bootstrap stack and the infra stack before the live API tests can run.
+> **You normally don't need this guide to deploy or test.** The GitHub Actions pipeline does it all on every push to `main`: it creates the state bucket, deploys the stack, runs the scenario and access-control tests, and destroys everything again (see the README, "The automated pipeline"). Use this guide to run the same steps by hand, for example to debug a failure or to keep a stack running for a live demo.
+>
+> `terraform init` downloads providers and connects Terraform to its state backend. It does not create the AWS resources. By hand, you still apply the bootstrap stack and the infra stack before the live API tests can run.
 
 The project currently provides a backend API; it does not include a customer-facing web UI.
 
@@ -33,9 +35,9 @@ aws sts get-caller-identity
 
 The project defaults to `us-east-2`.
 
-## 3. Apply bootstrap once
+## 3. Create the Terraform state bucket (bootstrap)
 
-If bootstrap has not been applied in this AWS account, run these commands from the project root. If `init` already succeeded, it is safe to run it again:
+From the project root:
 
 ```powershell
 terraform -chdir=bootstrap init
@@ -43,9 +45,9 @@ terraform -chdir=bootstrap plan
 terraform -chdir=bootstrap apply
 ```
 
-Review the plan before applying. Bootstrap creates the S3 bucket for remote Terraform state and a GitHub Actions OIDC role. The role currently defaults to `AdministratorAccess` in `bootstrap/02-variables.tf`.
+Bootstrap creates one thing: the encrypted, versioned S3 bucket that holds the infra stack's Terraform state. By hand its name ends in `-local` (`claims-platform-tfstate-<account-id>-local`); in the pipeline it ends in the run ID, so every run gets its own bucket. The bucket is disposable: it has `force_destroy = true`, and you remove it at the end with `terraform -chdir=bootstrap destroy`.
 
-The GitHub trust defaults target `simonpetercloud/serverless-project`. If bootstrap already exists with different repository values, update them and apply bootstrap again so the role trusts the correct repository.
+The GitHub login role that bootstrap used to create now lives in `identity/`, outside the create-and-destroy cycle. You don't need to touch it unless you are setting up a new AWS account (see the README, "One-time setup").
 
 Get the bucket name:
 
@@ -53,14 +55,17 @@ Get the bucket name:
 terraform -chdir=bootstrap output -raw state_bucket_name
 ```
 
-Compare it with the `bucket` setting in `infra/01-backend.tf`. If the names differ, update the Terraform backend setting to the bootstrap output before initializing the infra stack. The backend currently has an account-specific bucket name.
-
 ## 4. Initialize and apply the infra stack
 
-If you have not already initialized the infra stack, initialize it after the state bucket exists. Then plan and apply:
+The infra stack takes the state bucket name when it initializes (the backend block can't read variables). Build the Lambda bundles first, then initialize with the bucket from step 3, then plan and apply:
 
 ```powershell
-terraform -chdir=infra init
+Push-Location services
+npm ci
+npm run build
+Pop-Location
+
+terraform -chdir=infra init -reconfigure -backend-config="bucket=<state bucket name from step 3>"
 terraform -chdir=infra validate
 terraform -chdir=infra plan
 terraform -chdir=infra apply
@@ -161,4 +166,11 @@ Each run writes claim records to DynamoDB and documents to S3, and invokes the c
 
 ## Cost and cleanup note
 
-The live demo uses AWS services that may incur charges. `infra/07-s3.tf` sets `force_destroy = true`, so destroying the infra stack can delete uploaded demo documents. The bootstrap state bucket has a `prevent_destroy` safeguard.
+The live demo uses AWS services that may incur charges, so destroy what you create. Destroy the infra stack FIRST and the state bucket second, because the bucket holds the record of what exists:
+
+```powershell
+terraform -chdir=infra destroy
+terraform -chdir=bootstrap destroy
+```
+
+`infra/07-s3.tf` sets `force_destroy = true`, so destroying the infra stack also deletes any uploaded demo documents. The pipeline does all of this automatically at the end of every run, and its **cleanup** workflow can remove a stack you forgot about (Actions > cleanup > Run workflow).

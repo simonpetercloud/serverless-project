@@ -1,16 +1,20 @@
 # =============================================================================
 # infra/01-backend.tf: where Terraform keeps its state
 #
-# "State" is Terraform's notebook of everything it has built. Storing it in the
-# S3 bucket created by bootstrap/ means your laptop and GitHub Actions share it.
+# "State" is Terraform's notebook of everything it has built. It lives in the S3
+# bucket that bootstrap/ creates.
 #
-# Backend blocks cannot use variables, so these values are written out literally.
-# The bucket name is the "state_bucket_name" output from bootstrap/.
+# The bucket name is NOT written here. The pipeline creates a fresh bucket on
+# every run, and a backend block cannot use variables, so the name is supplied
+# when Terraform starts:
+#
+#   terraform -chdir=infra init -backend-config="bucket=<state bucket name>"
+#
+# (bootstrap prints the name: terraform -chdir=bootstrap output -raw state_bucket_name)
 # =============================================================================
 terraform {
   backend "s3" {
-    bucket = "claims-platform-tfstate-130661417283" # <- check this matches your bootstrap output
-    key    = "infra/terraform.tfstate"              # path of the state file inside the bucket
+    key    = "infra/terraform.tfstate" # path of the state file inside the bucket
     region = "us-east-2"
 
     encrypt      = true # encrypt the state file at rest

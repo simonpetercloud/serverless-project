@@ -1,5 +1,5 @@
 # =============================================================================
-# bootstrap/04-github_oidc.tf: let GitHub Actions deploy WITHOUT stored passwords
+# identity/03-github_oidc.tf: let GitHub Actions deploy WITHOUT stored passwords
 #
 # HOW OIDC WORKS, in plain words:
 #   1. When a workflow runs, GitHub hands it a short-lived signed token that says
@@ -20,13 +20,10 @@ locals {
   repo_path = "${var.github_org}/${var.github_repo}"
 
   # GitHub puts a "subject" (sub) in the token describing what kind of run it is.
-  # Only these subjects may assume the role. A missing entry here causes the
-  # "not authorized to assume role" error in the pipeline.
-  allowed_subjects = [
-    "repo:${local.repo_path}:pull_request",                          # the plan job on pull requests
-    "repo:${local.repo_path}:ref:refs/heads/main",                   # jobs on main with no environment
-    "repo:${local.repo_path}:environment:${var.github_environment}", # the apply job (uses environment: dev)
-  ]
+  # The pipeline only runs AWS steps on the branches listed in var.github_branches
+  # (a push, or a manual "Run workflow" click). Both produce a subject of this
+  # form. Pull requests get no AWS access at all.
+  allowed_subjects = [for branch in var.github_branches : "repo:${local.repo_path}:ref:refs/heads/${branch}"]
 }
 
 # The "trust policy": WHO is allowed to become this role.

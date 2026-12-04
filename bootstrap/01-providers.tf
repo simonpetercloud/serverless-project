@@ -2,21 +2,23 @@
 # bootstrap/01-providers.tf
 #
 # WHAT THIS FOLDER IS FOR
-# Run once, by hand, before anything else. It creates two things that the main
-# project (infra/) needs but cannot create for itself:
-#   1. an S3 bucket where Terraform stores its "state" (03-state.tf)
-#   2. an IAM role that GitHub Actions can use to deploy (04-github_oidc.tf)
+# It creates ONE thing: the S3 bucket where the main project (infra/) keeps its
+# Terraform state. The pipeline runs this at the START of every run and destroys
+# it again at the END, after the main stack has been destroyed.
 #
-# IMPORTANT: bootstrap keeps its OWN state in a local file (terraform.tfstate)
-# in this folder, because the remote bucket doesn't exist yet. Don't delete
-# that file, or Terraform will forget what it created here.
+# Its own state is a local file inside the CI runner, which exists only for the
+# length of the run. That is fine, because the same run destroys everything it
+# created. If a run crashes halfway, scripts/ci-cleanup-leftovers.sh finds the
+# leftover bucket by name and removes it.
+#
+# (The GitHub login role used to live here. It moved to identity/, because the
+# pipeline needs that role BEFORE it can create or destroy anything.)
 # =============================================================================
 
 terraform {
   # 1.10+ is required so the infra/ backend can lock state with a file in S3.
   required_version = ">= 1.10.0"
 
-  # A "provider" is a plugin that teaches Terraform about one kind of resource.
   required_providers {
     aws = {
       source  = "hashicorp/aws"
@@ -28,8 +30,6 @@ terraform {
 provider "aws" {
   region = var.aws_region
 
-  # Tags added automatically to every resource that supports tags.
-  # Handy for finding resources and tracking cost in the AWS console.
   default_tags {
     tags = {
       Project   = var.project_name

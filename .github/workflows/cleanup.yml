@@ -1,0 +1,63 @@
+# =============================================================================
+# cleanup.yml: the manual "remove a stack" button
+#
+# The main pipeline already cleans up leftovers at the start of every run. Use
+# this workflow for two other cases:
+#
+#   - to remove leftovers right now, without waiting for the next pipeline run
+#     (leave the box blank), or
+#   - to remove ONE specific stack, such as the old permanent one from before the
+#     pipeline was automated. Enter its state bucket, for example:
+#         claims-platform-tfstate-<your-account-id>
+#
+# Either way it destroys the stack, and then deletes the state bucket. If the
+# destroy fails, the bucket is kept so nothing is lost track of.
+# =============================================================================
+name: cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      state_bucket:
+        description: "State bucket of ONE stack to destroy (blank = every leftover from earlier pipeline runs)"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+# Shares the pipeline's lock, so a cleanup never runs at the same time as a deploy.
+concurrency:
+  group: claims-platform-e2e
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-2
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: services/package-lock.json
+      - name: Build the Lambda bundles (Terraform needs them even to destroy)
+        working-directory: services
+        run: npm ci && npm run build
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~> 1.12.0"
+          terraform_wrapper: false
+      - name: Destroy
+        env:
+          STATE_BUCKET: ${{ inputs.state_bucket }} # passed as an env var, never spliced into the shell command
+        run: bash scripts/ci-cleanup-leftovers.sh "$STATE_BUCKET"

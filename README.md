@@ -30,7 +30,7 @@ Textract mode accepts PDF, JPEG, and PNG uploads. Return to the local PDF parser
 
 ## Requirements
 
-- Node.js 22 and npm (the PDF reader needs Node 22; Lambda uses the nodejs22.x runtime)
+- Node.js 22 and npm (the PDF text reader needs Node 22, and the Lambdas use the `nodejs22.x` runtime)
 - Terraform 1.10 or later
 - AWS CLI v2, configured with credentials for the AWS account and permissions to create the resources below
 - Bash, `curl`, and standard Unix tools to run the live scenario script (Git Bash, WSL, Linux, or macOS)
@@ -52,82 +52,77 @@ Pop-Location
 
 `npm run build` writes deployable Lambda bundles to `services/dist/`. Terraform expects these bundles before planning or applying the infrastructure. The generated directory is ignored by Git.
 
-## Deploy to AWS manually
+## The automated pipeline
 
-### 1. Check AWS credentials
+Everything runs from GitHub Actions, with no manual steps. A push to `main` or `master` (or a click on **Run workflow** in the Actions tab) runs `.github/workflows/pipeline.yml`:
 
-Configure an AWS CLI profile or SSO session, then confirm the account and identity before creating resources:
+1. **Unit tests**: `npm ci`, type check, tests and the Lambda build. No AWS needed.
+2. **Terraform checks**: `terraform validate` on every folder, plus a Checkov scan (findings are reported, not blocking).
+3. **Bootstrap**: creates the S3 bucket that holds Terraform state.
+4. **Infra**: deploys the whole stack.
+5. **Tests against the live stack**: creates test users in Cognito, runs `scripts/run-scenarios.sh` (claims through the whole workflow) and `scripts/run-access-checks.sh` (who may read what).
+6. **Destroy**: tears down the stack, then the state bucket.
 
-```powershell
-aws sts get-caller-identity
+The destroy steps run even when a test fails, and a failed run prints diagnostics first, because destroying the stack deletes its logs. The state bucket is destroyed only if the stack was destroyed successfully, so a failed teardown never loses track of what still exists. If a run crashes or is cancelled anyway, the next run (or the **cleanup** workflow) removes whatever it left behind.
+
+Pull requests run only steps 1 and 2. They never touch AWS. Only one full run happens at a time, and a run in progress is never cancelled, because that would skip the teardown. A docs-only push (`*.md` or `docs/`) doesn't start a run.
+
+A run takes roughly 10 to 15 minutes. Everything it creates is destroyed at the end, so you pay only for the minutes the resources exist. Workflow logs of a public repository are public: the AWS account ID is masked automatically, and the test data is synthetic.
+
+### One-time setup
+
+GitHub has to log in to AWS before it can create anything, so one login role must exist outside the pipeline's create-and-destroy cycle. It is created by `identity/` and is never destroyed by the pipeline.
+
+1. **You already have a shared GitHub login role** (yours is `gitaction-terraform-oidc`, used by all your OIDC projects): you don't need `identity/`. Two things have to be true: the secret `AWS_ROLE_ARN` holds that role's ARN, and the role's trust policy lists this repository's branches. This script adds them. It only ever **adds** entries and never removes or replaces any, so your other projects keep working. It saves a backup of the old policy in your home folder, and it changes nothing if the role already allows this repository:
+
+```bash
+DRY_RUN=1 bash scripts/update-login-role-trust.sh   # optional: show what would change, change nothing
+bash scripts/update-login-role-trust.sh             # add the main and master branches
+bash scripts/update-login-role-trust.sh master      # or name the branches yourself
 ```
 
-### 2. Create the Terraform state bucket and GitHub deployment role
+   It ends by printing the role's ARN, which is the value for the `AWS_ROLE_ARN` secret. Use `ROLE_NAME=<name>` if your role has a different name.
+2. **No shared role yet (a new AWS account):** run `identity/` once by hand, then save its output as the `AWS_ROLE_ARN` secret in GitHub (Settings > Secrets and variables > Actions):
 
-The bootstrap stack runs once before the main infrastructure. From the repository root:
+```bash
+terraform -chdir=identity init
+terraform -chdir=identity apply
+terraform -chdir=identity output -raw github_deploy_role_arn
+```
 
-```powershell
+The role trusts only runs on the branches in `github_branches` (default `main` and `master`) of `simonpetercloud/serverless-project`. Change `github_org`, `github_repo` and `github_branches` in `identity/02-variables.tf` for another repository. It has `AdministratorAccess` because the pipeline creates IAM roles; narrow it for anything beyond a demo. Keep `identity/terraform.tfstate`, which tracks the role.
+
+### Removing an old permanent stack
+
+Before the pipeline was automated, the stack was deployed once and left running, with its state in a bucket named `claims-platform-tfstate-<account-id>`. That stack uses the same resource names as a pipeline run, so remove it once: **Actions > cleanup > Run workflow**, and enter that bucket name. The cleanup workflow destroys the stack and then deletes the bucket. Leave the box blank to remove only leftovers from crashed pipeline runs.
+
+## Run it by hand (optional)
+
+The pipeline is the supported way to deploy. These are the same steps it runs, for debugging from your own machine. You need AWS CLI credentials with permission to create the resources.
+
+```bash
+aws sts get-caller-identity                       # confirm which account you are about to change
+
+# 1. The state bucket (named claims-platform-tfstate-<account-id>-local)
 terraform -chdir=bootstrap init
-terraform -chdir=bootstrap plan
 terraform -chdir=bootstrap apply
-```
 
-Bootstrap creates an encrypted, versioned S3 bucket for Terraform state and a GitHub Actions OIDC role. Its default `deploy_role_policy_arn` is `AdministratorAccess`; review and narrow that policy before using this setup for production.
-
-The state bucket name includes your AWS account ID. Read the actual name:
-
-```powershell
-terraform -chdir=bootstrap output -raw state_bucket_name
-```
-
-Before initializing the main stack, make sure the `bucket` value in [infra/01-backend.tf](infra/01-backend.tf) matches that output. The file currently contains a fixed account-specific bucket name. The backend region is `us-east-2`.
-
-### 3. Build the Lambda code and deploy the main stack
-
-```powershell
-Push-Location services
-npm ci
-npm run build
-Pop-Location
-
-terraform -chdir=infra init
-terraform -chdir=infra validate
-terraform -chdir=infra plan
+# 2. Build the Lambda bundles, then deploy the stack
+( cd services && npm ci && npm run build )
+STATE_BUCKET="$(terraform -chdir=bootstrap output -raw state_bucket_name)"
+terraform -chdir=infra init -reconfigure -backend-config="bucket=$STATE_BUCKET"
 terraform -chdir=infra apply
+
+# 3. Test it (see the next section), then tear it down. Destroy infra FIRST.
+terraform -chdir=infra destroy
+terraform -chdir=bootstrap destroy
 ```
 
-Review the plan before applying. The stack creates Cognito, API Gateway, Lambda, DynamoDB, S3, KMS, EventBridge, and Step Functions resources. The API stage defaults to `dev`.
-
-Get the API URL and the Cognito IDs after the apply:
-
-```powershell
-terraform -chdir=infra output -raw api_url
-terraform -chdir=infra output -raw user_pool_id
-terraform -chdir=infra output -raw user_pool_client_id
-```
-
-The upload bucket is configured with `force_destroy = true`; destroying the infra stack can delete uploaded claim documents. The bootstrap state bucket has a `prevent_destroy` safeguard.
-
-## Deploy with GitHub Actions
-
-The workflow in `.github/workflows/deploy.yml` runs on pull requests to `main` and pushes to `main`:
-
-- The test job runs `npm ci`, type checking, unit tests, and the Lambda build.
-- The security job runs Checkov against `infra/` (findings are currently soft-fail).
-- The plan job authenticates to AWS through OIDC and runs `terraform plan`.
-- A push to `main` also runs `terraform apply -auto-approve` in the `dev` GitHub environment. Configure environment protection rules if you want a manual approval gate.
-
-The bootstrap defaults target `simonpetercloud/serverless-project`. If bootstrap was already applied with different values, run its plan and apply again so the IAM trust policy is updated. For a fork or another repository, change `github_org` and `github_repo` in `bootstrap/02-variables.tf` first. Then add the bootstrap role ARN as the repository Actions secret `AWS_ROLE_ARN`:
-
-```powershell
-terraform -chdir=bootstrap output -raw github_deploy_role_arn
-```
-
-Create or configure the GitHub `dev` environment used by the workflow. The role trust policy is restricted to pull requests, the `main` branch, and that environment.
+The upload bucket is configured with `force_destroy = true`, so destroying the stack also deletes any uploaded documents, and the state bucket is emptied the same way. Destroy the stack before the state bucket: the bucket holds the record of what exists.
 
 ## Test the deployed API end to end
 
-The unit tests do not require AWS. The following scenario test does: it creates claims, uploads sample documents, and waits for the live workflow to finish. Run it only against a test deployment and test Cognito account.
+The pipeline runs these tests for you on every push. To run them by hand against a deployed stack, use the steps below. The unit tests do not require AWS. The scenario test does: it creates claims, uploads sample documents, and waits for the live workflow to finish. Run it only against a test deployment and test Cognito account.
 
 ### 1. Create or refresh sample documents
 
@@ -200,6 +195,18 @@ bash scripts/run-scenarios.sh
 
 The script prints `PASS` or `FAIL` for each case and exits with a non-zero status if any case fails. It covers an approved claim, duplicate submission, missing policy, missing policy number in the document, amount above the auto-approval limit, incident outside the policy dates, an expired policy, and an unreadable PDF. Each run creates records in DynamoDB and uploads files to S3. With the default PDF mode, these scenarios use the local parser and do not call Textract.
 
+### 4. Run the access-control checks
+
+`scripts/run-access-checks.sh` checks who may do what through the deployed API: a request with no token is refused (401), a customer reads their own claim (200), a different customer gets a 404, an adjuster can read any claim, and bad input is rejected (400). It needs three tokens. `scripts/ci-login.sh` creates three throwaway users and logs them in; by hand, load the tokens with:
+
+```bash
+export POOL_ID="$(terraform -chdir=infra output -raw user_pool_id)"
+export CLIENT_ID="$(terraform -chdir=infra output -raw user_pool_client_id)"
+export API="$(terraform -chdir=infra output -raw api_url)"
+eval "$(bash scripts/ci-login.sh)"
+bash scripts/run-access-checks.sh
+```
+
 ## Useful outputs and logs
 
 ```powershell
@@ -210,4 +217,4 @@ Lambda logs are in CloudWatch Logs under `/aws/lambda/claims-platform-dev-*`. St
 
 ## State and local files
 
-Terraform state can contain sensitive infrastructure data. Do not commit state files or real `*.tfvars` files; `.gitignore` excludes them. Keep the bootstrap state file safe because it tracks the state bucket and OIDC role created before remote state exists.
+Terraform state can contain sensitive infrastructure data. Do not commit state files or real `*.tfvars` files; `.gitignore` excludes them. In the pipeline, state lives in a bucket that exists only for the length of the run. The one state file worth keeping is `identity/terraform.tfstate`, if you ran `identity/` yourself. If an old `bootstrap/terraform.tfstate` is still on your machine, from before the GitHub login role moved to `identity/`, delete it: bootstrap no longer manages that role, so applying with the old state could try to destroy it.
